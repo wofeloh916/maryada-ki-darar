@@ -389,6 +389,40 @@ const stories = storiesData.stories;
       return chs.length - 1;
     }
 
+    const trackedViews = new Set();
+    const trackedPlays = new Set();
+
+    function sendGc(path, title, isEvent = false) {
+      try {
+        if (window.goatcounter && typeof window.goatcounter.count === 'function') {
+          window.goatcounter.count({ path, title, event: isEvent });
+        } else {
+          // Queue briefly if async count.js is still loading
+          setTimeout(() => {
+            if (window.goatcounter && typeof window.goatcounter.count === 'function') {
+              window.goatcounter.count({ path, title, event: isEvent });
+            }
+          }, 1200);
+        }
+      } catch {}
+    }
+
+    function trackChapterView(story, ch) {
+      if (!story || !ch) return;
+      const key = `${story.id}_${ch.adhyay}`;
+      if (trackedViews.has(key)) return;
+      trackedViews.add(key);
+      sendGc(`/${story.id}/adhyay-${ch.adhyay}`, `${story.title} — Adhyay ${ch.adhyay}: ${ch.title}`, false);
+    }
+
+    function trackChapterPlay(story, ch) {
+      if (!story || !ch) return;
+      const key = `${story.id}_${ch.adhyay}`;
+      if (trackedPlays.has(key)) return;
+      trackedPlays.add(key);
+      sendGc(`/play/${story.id}/adhyay-${ch.adhyay}`, `Play: ${story.title} — Adhyay ${ch.adhyay}`, true);
+    }
+
     function updateUrlBar(ch) {
       if (!ch) return;
       const u = new URL(window.location.href);
@@ -614,6 +648,7 @@ const stories = storiesData.stories;
         updateMediaSession(ch);
         updateUrlBar(ch);
         loadTranscript(activeStory, ch);
+        trackChapterView(activeStory, ch);
       } else {
         syncTranscriptLine(localPos);
       }
@@ -662,6 +697,7 @@ const stories = storiesData.stories;
       updateMediaSession(ch);
       updateUrlBar(ch);
       loadTranscript(activeStory, ch);
+      trackChapterView(activeStory, ch);
       ensureAudioSource(activeStory, ch, clampedLocal, autoplay);
     }
 
@@ -836,6 +872,7 @@ const stories = storiesData.stories;
     audio.addEventListener('play', () => {
       playIcon.textContent = '⏸';
       playBtn.setAttribute('aria-label', 'Pause');
+      trackChapterPlay(activeStory, activeStory.chapters[activeChIdx]);
     });
     audio.addEventListener('pause', () => {
       playIcon.textContent = '▶';
