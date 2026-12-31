@@ -3,7 +3,7 @@
     {
       "audioFile": "audio/main_story.ogg",
       "audioUrl": "https://files.catbox.moe/gcl1s3.ogg",
-      "chapterCount": 32,
+      "chapterCount": 33,
       "chapters": [
         {
           "adhyay": 101,
@@ -390,18 +390,31 @@
           "titleHi": "दहलीज़ का सच",
           "transcriptFile": "transcripts/main_132.json",
           "transcriptLines": 94
+        },
+        {
+          "adhyay": 133,
+          "audioUrl": "https://files.catbox.moe/xplj6w.ogg",
+          "chapterId": "p9o106",
+          "duration": 1250.66,
+          "end": 40274.62,
+          "index": 33,
+          "start": 39023.96,
+          "title": "Adhoori raat",
+          "titleHi": "अधूरी रात",
+          "transcriptFile": "transcripts/main_133.json",
+          "transcriptLines": 83
         }
       ],
       "codec": "Opus 20k VBR Mono (Ogg)",
       "firstAdhyay": 101,
       "id": "main",
-      "lastAdhyay": 132,
+      "lastAdhyay": 133,
       "localAudioFile": "audio/main_story.ogg",
       "sizeBytes": 81884849,
       "sizeMB": 78.09,
       "subtitle": "मर्यादा की दरारें — मुख्य कथा",
       "title": "Maryada Ki Dararein",
-      "totalDuration": 39022.76
+      "totalDuration": 40274.62
     },
     {
       "audioFile": "audio/side_story_1.ogg",
