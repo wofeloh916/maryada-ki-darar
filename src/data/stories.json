@@ -3,7 +3,7 @@
     {
       "audioFile": "audio/main_story.ogg",
       "audioUrl": "https://files.catbox.moe/gcl1s3.ogg",
-      "chapterCount": 31,
+      "chapterCount": 32,
       "chapters": [
         {
           "adhyay": 101,
@@ -377,18 +377,31 @@
           "titleHi": "एक चुभता सवाल",
           "transcriptFile": "transcripts/main_131.json",
           "transcriptLines": 96
+        },
+        {
+          "adhyay": 132,
+          "audioUrl": "https://files.catbox.moe/lnv6pe.ogg",
+          "chapterId": "p8o105",
+          "duration": 1434.32,
+          "end": 39022.76,
+          "index": 32,
+          "start": 37588.44,
+          "title": "Dahaleez ka sach",
+          "titleHi": "दहलीज़ का सच",
+          "transcriptFile": "transcripts/main_132.json",
+          "transcriptLines": 94
         }
       ],
       "codec": "Opus 20k VBR Mono (Ogg)",
       "firstAdhyay": 101,
       "id": "main",
-      "lastAdhyay": 131,
+      "lastAdhyay": 132,
       "localAudioFile": "audio/main_story.ogg",
       "sizeBytes": 81884849,
       "sizeMB": 78.09,
       "subtitle": "मर्यादा की दरारें — मुख्य कथा",
       "title": "Maryada Ki Dararein",
-      "totalDuration": 37587.24
+      "totalDuration": 39022.76
     },
     {
       "audioFile": "audio/side_story_1.ogg",
