@@ -1,0 +1,1378 @@
+---
+import Layout from '../layouts/Layout.astro';
+import storiesData from '../data/stories.json';
+
+const base = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+
+const stories = storiesData.stories;
+---
+
+<Layout title="Maryada Ki Darar">
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+          <h1>Maryada Ki Darar</h1>
+          <p class="subtitle">Multi-voice Opus stream · Live speaker captions · Direct chapter links</p>
+        </div>
+      </div>
+
+      <div class="story-tabs" role="tablist" aria-label="Stories">
+        {stories.map((story, idx) => (
+          <button
+            class={`story-tab ${idx === 0 ? 'active' : ''}`}
+            data-story-id={story.id}
+            role="tab"
+            aria-selected={idx === 0 ? 'true' : 'false'}
+          >
+            <span class="tab-title">{story.title}</span>
+            <span class="tab-meta">
+              Adhyay {story.firstAdhyay}–{story.lastAdhyay} · {story.chapterCount} ch · {story.sizeMB.toFixed(1)} MB
+            </span>
+          </button>
+        ))}
+      </div>
+    </header>
+
+    <div class="toast" id="toast" hidden></div>
+
+    <section class="player-card" aria-label="Audio player">
+      <div class="now-header">
+        <div class="now-info">
+          <div class="badges">
+            <span class="badge badge-gold" id="now-story-badge">—</span>
+            <span class="badge badge-dim" id="now-codec-badge">—</span>
+            <span class="badge badge-dim" id="now-source-badge">Catbox</span>
+            <span class="badge badge-purple" id="now-resume-badge" hidden>Resumed</span>
+          </div>
+          <h2 id="now-title">Loading…</h2>
+          <p class="now-hi" id="now-title-hi"></p>
+        </div>
+        <div class="now-right">
+          <div class="now-stats">
+            <div class="stat-label">Chapter Time</div>
+            <div class="stat-value mono" id="chapter-clock">00:00 / 00:00</div>
+            <div class="stat-sub mono" id="global-clock">Total 00:00:00 / 00:00:00</div>
+          </div>
+          <button class="share-btn" id="btn-copy-current" title="Copy direct forum link to this chapter">
+            🔗 Copy Chapter Link
+          </button>
+        </div>
+      </div>
+
+      <!-- Segmented full-story interactive timeline -->
+      <div class="timeline-wrap">
+        <div class="hover-tip" id="hover-tip" hidden></div>
+        <div
+          class="segmented-bar"
+          id="segmented-bar"
+          role="slider"
+          tabindex="0"
+          aria-label="Story timeline with chapter sections"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div class="bar-segments" id="bar-segments"></div>
+          <div class="bar-fill" id="bar-fill"></div>
+          <div class="bar-thumb" id="bar-thumb"></div>
+        </div>
+        <div class="timeline-meta">
+          <span id="timeline-start" class="mono">00:00:00</span>
+          <span id="timeline-hint">Click or slide anywhere across chapters</span>
+          <span id="timeline-end" class="mono">00:00:00</span>
+        </div>
+      </div>
+
+      <!-- Chapter-local fine scrubber -->
+      <div class="local-scrub">
+        <span class="local-label">Inside chapter</span>
+        <input
+          type="range"
+          id="local-range"
+          min="0"
+          max="1000"
+          value="0"
+          step="1"
+          aria-label="Seek within current chapter"
+        />
+        <span class="mono local-pct" id="local-pct">0%</span>
+      </div>
+
+      <!-- Transport controls -->
+      <div class="controls">
+        <div class="ctrl-group">
+          <button class="icon-btn" id="btn-prev-ch" title="Previous chapter (Shift+←)" aria-label="Previous chapter">⏮</button>
+          <button class="pill-btn" id="btn-back-15" title="Back 15 seconds (←)">−15s</button>
+          <button class="play-btn" id="btn-play" title="Play / Pause (Space)" aria-label="Play">
+            <span id="play-icon">▶</span>
+          </button>
+          <button class="pill-btn" id="btn-fwd-15" title="Forward 15 seconds (→)">+15s</button>
+          <button class="icon-btn" id="btn-next-ch" title="Next chapter (Shift+→)" aria-label="Next chapter">⏭</button>
+        </div>
+
+        <div class="ctrl-group right">
+          <button class="pill-btn toggle-pill active" id="btn-toggle-transcript" title="Show/hide live speaker transcript">
+            💬 Script
+          </button>
+          <button class="speed-btn mono" id="btn-speed" title="Playback speed ([ / ])">1.0×</button>
+          <button class="icon-btn small" id="btn-mute" title="Mute / Unmute" aria-label="Mute">🔊</button>
+          <input
+            type="range"
+            id="vol-range"
+            class="vol-range"
+            min="0"
+            max="1"
+            step="0.02"
+            value="1"
+            aria-label="Volume"
+          />
+        </div>
+      </div>
+
+      <!-- Compact live line ticker right under controls -->
+      <div class="live-ticker" id="live-ticker" hidden>
+        <span class="spk-pill" id="ticker-spk">—</span>
+        <span class="ticker-text" id="ticker-text"></span>
+      </div>
+
+      <audio id="audio" preload="metadata"></audio>
+    </section>
+
+    <div class="content-grid" id="content-grid">
+      <!-- Synced speaker transcript panel -->
+      <section class="panel transcript-panel" id="transcript-panel" aria-label="Live speaker transcript">
+        <div class="panel-header">
+          <div>
+            <h3>Live Speaker Script</h3>
+            <p class="panel-sub" id="transcript-sub">Click any line to jump straight to that moment</p>
+          </div>
+          <button class="mini-btn active" id="btn-autoscroll" title="Toggle automatic scrolling to the active line">
+            Auto-scroll: ON
+          </button>
+        </div>
+        <div class="transcript-body" id="transcript-body">
+          <div class="empty-msg">Press play or pick a chapter to view synced dialogue.</div>
+        </div>
+      </section>
+
+      <!-- Chapters list panel -->
+      <section class="panel chapters-panel" aria-label="Chapters list">
+        <div class="panel-header">
+          <div>
+            <h3 id="list-heading">Chapters</h3>
+            <p class="panel-sub" id="list-sub">Select a chapter or copy its forum link</p>
+          </div>
+          <input
+            type="search"
+            id="chapter-search"
+            placeholder="Filter Adhyay / title…"
+            autocomplete="off"
+          />
+        </div>
+        <div class="chapter-list" id="chapter-list"></div>
+      </section>
+    </div>
+
+    <footer class="footer">
+      <span>Shortcuts: <kbd>Space</kbd> Play · <kbd>←</kbd>/<kbd>→</kbd> ±15s · <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> Chapter · <kbd>[</kbd>/<kbd>]</kbd> Speed</span>
+      <span>Deep-links: <code>?story=main&amp;ch=122</code> or <code>?story=ss1&amp;ch=3&amp;t=120</code></span>
+    </footer>
+  </main>
+
+  <script define:vars={{ stories, base }}>
+    const STORAGE_KEY = 'maryada_ki_darar_audio_v1';
+    const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+    const SPEAKER_COLORS = {
+      narrator: '#94a3b8',
+      kavya: '#c084fc',
+      tauji: '#f0b35e',
+      rajesh: '#60a5fa',
+      mahendra: '#34d399',
+      veeru: '#2dd4bf',
+      sunita: '#fb7185',
+      balwant: '#818cf8',
+      doctor: '#38bdf8',
+      nurse: '#f472b6',
+      bablu: '#fb923c',
+      bujurg: '#d6a46d',
+      sahukar: '#e879f9',
+      postman: '#a3e635',
+    };
+
+    const audio = document.getElementById('audio');
+    const toastEl = document.getElementById('toast');
+    const storyTabs = Array.from(document.querySelectorAll('.story-tab'));
+    const nowStoryBadge = document.getElementById('now-story-badge');
+    const nowCodecBadge = document.getElementById('now-codec-badge');
+    const nowSourceBadge = document.getElementById('now-source-badge');
+    const nowResumeBadge = document.getElementById('now-resume-badge');
+    const nowTitle = document.getElementById('now-title');
+    const nowTitleHi = document.getElementById('now-title-hi');
+    const chapterClock = document.getElementById('chapter-clock');
+    const globalClock = document.getElementById('global-clock');
+    const copyCurrentBtn = document.getElementById('btn-copy-current');
+    const segmentedBar = document.getElementById('segmented-bar');
+    const barSegments = document.getElementById('bar-segments');
+    const barFill = document.getElementById('bar-fill');
+    const barThumb = document.getElementById('bar-thumb');
+    const hoverTip = document.getElementById('hover-tip');
+    const timelineEnd = document.getElementById('timeline-end');
+    const localRange = document.getElementById('local-range');
+    const localPct = document.getElementById('local-pct');
+    const playBtn = document.getElementById('btn-play');
+    const playIcon = document.getElementById('play-icon');
+    const prevBtn = document.getElementById('btn-prev-ch');
+    const nextBtn = document.getElementById('btn-next-ch');
+    const back15Btn = document.getElementById('btn-back-15');
+    const fwd15Btn = document.getElementById('btn-fwd-15');
+    const toggleTranscriptBtn = document.getElementById('btn-toggle-transcript');
+    const speedBtn = document.getElementById('btn-speed');
+    const muteBtn = document.getElementById('btn-mute');
+    const volRange = document.getElementById('vol-range');
+    const liveTicker = document.getElementById('live-ticker');
+    const tickerSpk = document.getElementById('ticker-spk');
+    const tickerText = document.getElementById('ticker-text');
+    const contentGrid = document.getElementById('content-grid');
+    const transcriptPanel = document.getElementById('transcript-panel');
+    const transcriptSub = document.getElementById('transcript-sub');
+    const transcriptBody = document.getElementById('transcript-body');
+    const autoScrollBtn = document.getElementById('btn-autoscroll');
+    const listHeading = document.getElementById('list-heading');
+    const listSub = document.getElementById('list-sub');
+    const searchInput = document.getElementById('chapter-search');
+    const chapterList = document.getElementById('chapter-list');
+
+    function fmtClock(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    }
+
+    function fmtFull(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(h)}:${pad(m)}:${pad(s)}`;
+    }
+
+    function spkColor(k) {
+      return SPEAKER_COLORS[(k || '').toLowerCase()] || '#94a3b8';
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => (toastEl.hidden = true), 2600);
+    }
+
+    function chapterShareUrl(storyId, adhyay, localSec) {
+      const u = new URL(window.location.href);
+      u.search = '';
+      u.hash = '';
+      u.searchParams.set('story', storyId);
+      u.searchParams.set('ch', String(adhyay));
+      if (typeof localSec === 'number' && localSec >= 5) {
+        u.searchParams.set('t', String(Math.floor(localSec)));
+      }
+      return u.toString();
+    }
+
+    async function copyText(str, msg) {
+      try {
+        await navigator.clipboard.writeText(str);
+        showToast(msg);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = str;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(msg);
+      }
+    }
+
+    function loadState() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
+      } catch {
+        return {};
+      }
+    }
+
+    function saveState() {
+      if (!activeStory) return;
+      const ch = activeStory.chapters[activeChIdx];
+      saved.activeStoryId = activeStory.id;
+      saved.positions = saved.positions || {};
+      if (ch) {
+        saved.positions[activeStory.id] = {
+          adhyay: ch.adhyay,
+          local: Math.max(0, currentLocalTime()),
+        };
+      }
+      saved.speed = speedIdx;
+      saved.volume = audio.volume;
+      saved.showTranscript = showTranscript;
+      saved.autoScroll = autoScroll;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      } catch {}
+    }
+
+    // Hybrid source resolver: standalone chapter `audioUrl` OR shared story archive `audioUrl`
+    function chapterSrc(story, ch) {
+      if (ch && ch.audioUrl) return { url: ch.audioUrl, standalone: true };
+      const url = story.audioUrl || `${base}${story.audioFile}`;
+      return { url, standalone: false };
+    }
+
+    const saved = loadState();
+    let activeStory = stories[0];
+    let activeChIdx = 0;
+    let currentSrcUrl = '';
+    let currentIsStandalone = false;
+    let speedIdx = typeof saved.speed === 'number' && SPEEDS[saved.speed] ? saved.speed : 1;
+    let showTranscript = saved.showTranscript !== false;
+    let autoScroll = saved.autoScroll !== false;
+    let isDraggingGlobal = false;
+    let isDraggingLocal = false;
+    let lastSaveMs = 0;
+
+    // Transcript cache: key -> { lines: [...] }
+    const transcriptCache = new Map();
+    let activeTranscriptLines = [];
+    let activeLineIdx = -1;
+    let loadedTranscriptKey = '';
+
+    if (typeof saved.volume === 'number') {
+      audio.volume = Math.min(1, Math.max(0, saved.volume));
+      volRange.value = String(audio.volume);
+    }
+
+    function currentGlobalTime() {
+      const ch = activeStory.chapters[activeChIdx];
+      const raw = audio.currentTime || 0;
+      if (currentIsStandalone && ch) {
+        return ch.start + Math.min(ch.duration, Math.max(0, raw));
+      }
+      return raw;
+    }
+
+    function currentLocalTime() {
+      const ch = activeStory.chapters[activeChIdx];
+      if (!ch) return 0;
+      const raw = audio.currentTime || 0;
+      if (currentIsStandalone) return Math.min(ch.duration, Math.max(0, raw));
+      return Math.min(ch.duration, Math.max(0, raw - ch.start));
+    }
+
+    function findChapterIdx(story, globalT) {
+      const chs = story.chapters;
+      if (!chs.length) return 0;
+      for (let i = 0; i < chs.length; i++) {
+        const nextStart = i + 1 < chs.length ? chs[i + 1].start : story.totalDuration + 5;
+        if (globalT >= chs[i].start && globalT < nextStart) return i;
+      }
+      return chs.length - 1;
+    }
+
+    function updateUrlBar(ch) {
+      if (!ch) return;
+      const u = new URL(window.location.href);
+      u.searchParams.set('story', activeStory.id);
+      u.searchParams.set('ch', String(ch.adhyay));
+      u.searchParams.delete('t');
+      history.replaceState(null, '', u.toString());
+    }
+
+    function applyTranscriptVisibility() {
+      transcriptPanel.hidden = !showTranscript;
+      contentGrid.classList.toggle('no-transcript', !showTranscript);
+      toggleTranscriptBtn.classList.toggle('active', showTranscript);
+      autoScrollBtn.classList.toggle('active', autoScroll);
+      autoScrollBtn.textContent = `Auto-scroll: ${autoScroll ? 'ON' : 'OFF'}`;
+    }
+
+    function renderSegments() {
+      barSegments.innerHTML = '';
+      const total = activeStory.totalDuration || 1;
+      activeStory.chapters.forEach((ch, idx) => {
+        const seg = document.createElement('div');
+        seg.className = 'seg';
+        seg.style.left = `${(ch.start / total) * 100}%`;
+        seg.style.width = `${(ch.duration / total) * 100}%`;
+        seg.dataset.idx = String(idx);
+        barSegments.appendChild(seg);
+      });
+    }
+
+    function renderChapterList() {
+      const q = (searchInput.value || '').trim().toLowerCase();
+      chapterList.innerHTML = '';
+      activeStory.chapters.forEach((ch, idx) => {
+        const hay = `${ch.adhyay} ${ch.chapterId} ${ch.title} ${ch.titleHi || ''}`.toLowerCase();
+        if (q && !hay.includes(q)) return;
+
+        const row = document.createElement('div');
+        row.className = `ch-row ${idx === activeChIdx ? 'active' : ''}`;
+        row.dataset.idx = String(idx);
+
+        const mainBtn = document.createElement('button');
+        mainBtn.className = 'ch-main';
+        mainBtn.innerHTML = `
+          <span class="ch-num mono">${ch.adhyay}</span>
+          <span class="ch-text">
+            <span class="ch-title">${ch.title}</span>
+            ${ch.titleHi ? `<span class="ch-hi">${ch.titleHi}</span>` : ''}
+          </span>
+          <span class="ch-times mono">
+            <span class="ch-start">${ch.audioUrl ? 'Catbox' : '@ ' + fmtFull(ch.start)}</span>
+            <span class="ch-dur">${fmtClock(ch.duration)}</span>
+          </span>
+        `;
+        mainBtn.addEventListener('click', () => jumpToChapter(idx, 0, true));
+
+        const linkBtn = document.createElement('button');
+        linkBtn.className = 'ch-link-btn';
+        linkBtn.title = `Copy direct forum link to Adhyay ${ch.adhyay}`;
+        linkBtn.textContent = '🔗';
+        linkBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const url = chapterShareUrl(activeStory.id, ch.adhyay);
+          copyText(url, `✓ Copied link for Adhyay ${ch.adhyay}`);
+        });
+
+        row.appendChild(mainBtn);
+        row.appendChild(linkBtn);
+        chapterList.appendChild(row);
+      });
+    }
+
+    async function loadTranscript(story, ch) {
+      if (!ch || !ch.transcriptFile) {
+        loadedTranscriptKey = '';
+        activeTranscriptLines = [];
+        activeLineIdx = -1;
+        transcriptSub.textContent = 'No synced script available for this chapter.';
+        transcriptBody.innerHTML = '<div class="empty-msg">No script file attached.</div>';
+        liveTicker.hidden = true;
+        return;
+      }
+      const key = `${story.id}_${ch.adhyay}`;
+      if (loadedTranscriptKey === key) return;
+      loadedTranscriptKey = key;
+      activeLineIdx = -1;
+      transcriptSub.textContent = `Adhyay ${ch.adhyay} — loading synced script…`;
+      transcriptBody.innerHTML = '<div class="empty-msg">Loading dialogue…</div>';
+
+      let payload = transcriptCache.get(key);
+      if (!payload) {
+        try {
+          const res = await fetch(`${base}${ch.transcriptFile}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          payload = await res.json();
+          transcriptCache.set(key, payload);
+        } catch (err) {
+          transcriptSub.textContent = 'Could not load transcript.';
+          transcriptBody.innerHTML = `<div class="empty-msg">Failed to load script (${err.message}).</div>`;
+          liveTicker.hidden = true;
+          return;
+        }
+      }
+      if (loadedTranscriptKey !== key) return; // stale fetch
+      activeTranscriptLines = payload.lines || [];
+      transcriptSub.textContent = `Adhyay ${ch.adhyay} · ${activeTranscriptLines.length} lines · click any line to seek`;
+
+      const frag = document.createDocumentFragment();
+      activeTranscriptLines.forEach((ln, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'tr-line';
+        btn.dataset.idx = String(idx);
+        const col = spkColor(ln.k);
+        btn.innerHTML = `
+          <span class="tr-meta">
+            <span class="spk-pill" style="--spk:${col}">${ln.n}</span>
+            <span class="tr-time mono">${fmtClock(ln.s)}</span>
+          </span>
+          <span class="tr-text">${ln.t}</span>
+        `;
+        btn.addEventListener('click', () => {
+          jumpToChapter(activeChIdx, ln.s, true);
+        });
+        frag.appendChild(btn);
+      });
+      transcriptBody.innerHTML = '';
+      transcriptBody.appendChild(frag);
+      syncTranscriptLine(currentLocalTime());
+    }
+
+    function syncTranscriptLine(localT) {
+      if (!activeTranscriptLines.length) {
+        liveTicker.hidden = true;
+        return;
+      }
+      let idx = -1;
+      for (let i = 0; i < activeTranscriptLines.length; i++) {
+        const ln = activeTranscriptLines[i];
+        const nextS = i + 1 < activeTranscriptLines.length ? activeTranscriptLines[i + 1].s : chDurationSafe();
+        if (localT >= ln.s - 0.1 && localT < nextS) {
+          idx = i;
+          break;
+        }
+      }
+      if (idx === -1) idx = localT < activeTranscriptLines[0].s ? 0 : activeTranscriptLines.length - 1;
+      if (idx === activeLineIdx) return;
+
+      const prevEl = transcriptBody.querySelector('.tr-line.active');
+      if (prevEl) prevEl.classList.remove('active');
+      activeLineIdx = idx;
+
+      const ln = activeTranscriptLines[idx];
+      if (!ln) return;
+      liveTicker.hidden = false;
+      tickerSpk.textContent = ln.n;
+      tickerSpk.style.setProperty('--spk', spkColor(ln.k));
+      tickerText.textContent = ln.t;
+
+      const el = transcriptBody.querySelector(`.tr-line[data-idx="${idx}"]`);
+      if (el) {
+        el.classList.add('active');
+        if (autoScroll && showTranscript) {
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+      }
+    }
+
+    function chDurationSafe() {
+      const ch = activeStory.chapters[activeChIdx];
+      return ch ? ch.duration + 5 : 99999;
+    }
+
+    function updateMediaSession(ch) {
+      if (!('mediaSession' in navigator) || !ch) return;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: `Adhyay ${ch.adhyay}: ${ch.title}`,
+        artist: activeStory.title,
+        album: 'Maryada Ki Darar',
+      });
+      navigator.mediaSession.setActionHandler('play', () => audio.play());
+      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', () => stepChapter(-1));
+      navigator.mediaSession.setActionHandler('nexttrack', () => stepChapter(1));
+      navigator.mediaSession.setActionHandler('seekbackward', () => seekGlobal(currentGlobalTime() - 15));
+      navigator.mediaSession.setActionHandler('seekforward', () => seekGlobal(currentGlobalTime() + 15));
+    }
+
+    function syncUI(overrideGlobalT) {
+      const total = activeStory.totalDuration || 1;
+      const gT = typeof overrideGlobalT === 'number' ? overrideGlobalT : currentGlobalTime();
+      const frac = Math.min(1, Math.max(0, gT / total));
+      barFill.style.width = `${frac * 100}%`;
+      barThumb.style.left = `${frac * 100}%`;
+      segmentedBar.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
+
+      const idx = currentIsStandalone && typeof overrideGlobalT !== 'number'
+        ? activeChIdx
+        : findChapterIdx(activeStory, gT);
+      const ch = activeStory.chapters[idx];
+      if (!ch) return;
+
+      const chChanged = idx !== activeChIdx;
+      activeChIdx = idx;
+
+      nowTitle.textContent = `Adhyay ${ch.adhyay} — ${ch.title}`;
+      nowTitleHi.textContent = ch.titleHi || '';
+      nowSourceBadge.textContent = ch.audioUrl ? 'Catbox (Chapter)' : 'Catbox (Archive)';
+
+      const localPos = Math.min(ch.duration, Math.max(0, gT - ch.start));
+      const lFrac = ch.duration > 0 ? localPos / ch.duration : 0;
+      chapterClock.textContent = `${fmtClock(localPos)} / ${fmtClock(ch.duration)}`;
+      globalClock.textContent = `Total ${fmtFull(gT)} / ${fmtFull(total)}`;
+      if (!isDraggingLocal) localRange.value = String(Math.round(lFrac * 1000));
+      localPct.textContent = `${Math.round(lFrac * 100)}%`;
+
+      if (chChanged) {
+        barSegments.querySelectorAll('.seg').forEach((el) => {
+          el.classList.toggle('current', Number(el.dataset.idx) === idx);
+        });
+        chapterList.querySelectorAll('.ch-row').forEach((el) => {
+          el.classList.toggle('active', Number(el.dataset.idx) === idx);
+        });
+        updateMediaSession(ch);
+        updateUrlBar(ch);
+        loadTranscript(activeStory, ch);
+      } else {
+        syncTranscriptLine(localPos);
+      }
+    }
+
+    function ensureAudioSource(story, ch, targetLocalSec, autoplay) {
+      const { url, standalone } = chapterSrc(story, ch);
+      const needSwap = currentSrcUrl !== url;
+      currentIsStandalone = standalone;
+      const desiredTime = standalone ? targetLocalSec : ch.start + targetLocalSec;
+
+      const applySeek = () => {
+        audio.playbackRate = SPEEDS[speedIdx];
+        audio.currentTime = Math.max(0, desiredTime);
+        syncUI(ch.start + targetLocalSec);
+        saveState();
+        if (autoplay) audio.play().catch(() => {});
+      };
+
+      if (needSwap) {
+        currentSrcUrl = url;
+        audio.src = url;
+        audio.addEventListener('loadedmetadata', applySeek, { once: true });
+        syncUI(ch.start + targetLocalSec);
+      } else if (audio.readyState >= 1) {
+        applySeek();
+      } else {
+        audio.addEventListener('loadedmetadata', applySeek, { once: true });
+        audio.load();
+        syncUI(ch.start + targetLocalSec);
+      }
+    }
+
+    function jumpToChapter(idx, localSec = 0, autoplay = false) {
+      const clampedIdx = Math.min(activeStory.chapters.length - 1, Math.max(0, idx));
+      const ch = activeStory.chapters[clampedIdx];
+      if (!ch) return;
+      activeChIdx = clampedIdx;
+      const clampedLocal = Math.min(ch.duration, Math.max(0, localSec));
+      barSegments.querySelectorAll('.seg').forEach((el) => {
+        el.classList.toggle('current', Number(el.dataset.idx) === clampedIdx);
+      });
+      chapterList.querySelectorAll('.ch-row').forEach((el) => {
+        el.classList.toggle('active', Number(el.dataset.idx) === clampedIdx);
+      });
+      updateMediaSession(ch);
+      updateUrlBar(ch);
+      loadTranscript(activeStory, ch);
+      ensureAudioSource(activeStory, ch, clampedLocal, autoplay);
+    }
+
+    function seekGlobal(sec, autoplay = false) {
+      const clamped = Math.min(activeStory.totalDuration, Math.max(0, sec));
+      const idx = findChapterIdx(activeStory, clamped);
+      const ch = activeStory.chapters[idx];
+      if (!ch) return;
+      jumpToChapter(idx, clamped - ch.start, autoplay || !audio.paused && autoplay);
+    }
+
+    function stepChapter(delta) {
+      jumpToChapter(activeChIdx + delta, 0, !audio.paused);
+    }
+
+    function selectStory(storyId, opts = {}) {
+      const next = stories.find((s) => s.id === storyId);
+      if (!next) return;
+      if (!opts.skipSave) saveState();
+      activeStory = next;
+
+      storyTabs.forEach((tab) => {
+        const isOn = tab.dataset.storyId === next.id;
+        tab.classList.toggle('active', isOn);
+        tab.setAttribute('aria-selected', String(isOn));
+      });
+
+      nowStoryBadge.textContent = next.title;
+      nowCodecBadge.textContent = `${next.codec} · ${next.sizeMB.toFixed(1)} MB`;
+      timelineEnd.textContent = fmtFull(next.totalDuration);
+      listHeading.textContent = `${next.title} — ${next.chapterCount} Chapters`;
+      listSub.textContent = `${next.subtitle} · ${fmtFull(next.totalDuration)} total`;
+
+      renderSegments();
+      activeChIdx = -1;
+      loadedTranscriptKey = '';
+      renderChapterList();
+      speedBtn.textContent = `${SPEEDS[speedIdx].toFixed(2).replace(/\.00$/, '.0')}×`;
+
+      let startIdx = 0;
+      let startLocal = 0;
+      let resumed = false;
+
+      if (typeof opts.adhyay === 'number') {
+        const hit = next.chapters.findIndex((c) => Number(c.adhyay) === opts.adhyay);
+        if (hit >= 0) {
+          startIdx = hit;
+          startLocal = Math.max(0, Number(opts.t || 0));
+        }
+      } else if (saved.positions && saved.positions[next.id]) {
+        const p = saved.positions[next.id];
+        if (typeof p === 'object' && typeof p.adhyay === 'number') {
+          const hit = next.chapters.findIndex((c) => Number(c.adhyay) === p.adhyay);
+          if (hit >= 0 && (p.local || 0) > 2) {
+            startIdx = hit;
+            startLocal = p.local;
+            resumed = true;
+          }
+        }
+      }
+
+      if (resumed) {
+        nowResumeBadge.hidden = false;
+        setTimeout(() => (nowResumeBadge.hidden = true), 4000);
+      } else {
+        nowResumeBadge.hidden = true;
+      }
+
+      jumpToChapter(startIdx, startLocal, false);
+    }
+
+    function timeFromPointer(clientX) {
+      const rect = segmentedBar.getBoundingClientRect();
+      const frac = Math.min(1, Math.max(0, (clientX - rect.left) / (rect.width || 1)));
+      return { frac, sec: frac * (activeStory.totalDuration || 1) };
+    }
+
+    function showHoverTip(clientX) {
+      const { frac, sec } = timeFromPointer(clientX);
+      const ch = activeStory.chapters[findChapterIdx(activeStory, sec)];
+      if (!ch) return;
+      hoverTip.hidden = false;
+      hoverTip.style.left = `${Math.min(92, Math.max(8, frac * 100))}%`;
+      hoverTip.textContent = `Adhyay ${ch.adhyay}: ${ch.title} · ${fmtFull(sec)}`;
+    }
+
+    segmentedBar.addEventListener('pointerdown', (e) => {
+      isDraggingGlobal = true;
+      segmentedBar.setPointerCapture(e.pointerId);
+      showHoverTip(e.clientX);
+      syncUI(timeFromPointer(e.clientX).sec);
+    });
+    segmentedBar.addEventListener('pointermove', (e) => {
+      showHoverTip(e.clientX);
+      if (isDraggingGlobal) syncUI(timeFromPointer(e.clientX).sec);
+    });
+    segmentedBar.addEventListener('pointerup', (e) => {
+      if (!isDraggingGlobal) return;
+      isDraggingGlobal = false;
+      segmentedBar.releasePointerCapture(e.pointerId);
+      seekGlobal(timeFromPointer(e.clientX).sec);
+    });
+    segmentedBar.addEventListener('pointerleave', () => {
+      if (!isDraggingGlobal) hoverTip.hidden = true;
+    });
+
+    localRange.addEventListener('input', () => {
+      isDraggingLocal = true;
+      const ch = activeStory.chapters[activeChIdx];
+      if (!ch) return;
+      syncUI(ch.start + (Number(localRange.value) / 1000) * ch.duration);
+    });
+    localRange.addEventListener('change', () => {
+      isDraggingLocal = false;
+      const ch = activeStory.chapters[activeChIdx];
+      if (!ch) return;
+      jumpToChapter(activeChIdx, (Number(localRange.value) / 1000) * ch.duration, !audio.paused);
+    });
+
+    playBtn.addEventListener('click', () => {
+      if (audio.paused) audio.play().catch((err) => showToast(`Play blocked: ${err.message}`));
+      else audio.pause();
+    });
+    prevBtn.addEventListener('click', () => stepChapter(-1));
+    nextBtn.addEventListener('click', () => stepChapter(1));
+    back15Btn.addEventListener('click', () => seekGlobal(currentGlobalTime() - 15));
+    fwd15Btn.addEventListener('click', () => seekGlobal(currentGlobalTime() + 15));
+
+    copyCurrentBtn.addEventListener('click', () => {
+      const ch = activeStory.chapters[activeChIdx];
+      if (!ch) return;
+      const url = chapterShareUrl(activeStory.id, ch.adhyay);
+      copyText(url, `✓ Copied link for Adhyay ${ch.adhyay}`);
+    });
+
+    toggleTranscriptBtn.addEventListener('click', () => {
+      showTranscript = !showTranscript;
+      applyTranscriptVisibility();
+      saveState();
+    });
+
+    autoScrollBtn.addEventListener('click', () => {
+      autoScroll = !autoScroll;
+      applyTranscriptVisibility();
+      saveState();
+    });
+
+    speedBtn.addEventListener('click', () => {
+      speedIdx = (speedIdx + 1) % SPEEDS.length;
+      audio.playbackRate = SPEEDS[speedIdx];
+      speedBtn.textContent = `${SPEEDS[speedIdx].toFixed(2).replace(/\.00$/, '.0')}×`;
+      saveState();
+    });
+
+    muteBtn.addEventListener('click', () => {
+      audio.muted = !audio.muted;
+      muteBtn.textContent = audio.muted ? '🔇' : '🔊';
+    });
+
+    volRange.addEventListener('input', () => {
+      audio.volume = Number(volRange.value);
+      audio.muted = audio.volume === 0;
+      muteBtn.textContent = audio.muted ? '🔇' : '🔊';
+      saveState();
+    });
+
+    searchInput.addEventListener('input', renderChapterList);
+    storyTabs.forEach((tab) => {
+      tab.addEventListener('click', () => selectStory(tab.dataset.storyId));
+    });
+
+    audio.addEventListener('play', () => {
+      playIcon.textContent = '⏸';
+      playBtn.setAttribute('aria-label', 'Pause');
+    });
+    audio.addEventListener('pause', () => {
+      playIcon.textContent = '▶';
+      playBtn.setAttribute('aria-label', 'Play');
+      saveState();
+    });
+    audio.addEventListener('ended', () => {
+      if (currentIsStandalone && activeChIdx + 1 < activeStory.chapters.length) {
+        jumpToChapter(activeChIdx + 1, 0, true);
+      }
+    });
+    audio.addEventListener('timeupdate', () => {
+      if (!isDraggingGlobal && !isDraggingLocal) syncUI();
+      const now = Date.now();
+      if (now - lastSaveMs > 4000) {
+        lastSaveMs = now;
+        saveState();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        playBtn.click();
+      } else if (e.key === 'ArrowLeft' && e.shiftKey) {
+        e.preventDefault();
+        stepChapter(-1);
+      } else if (e.key === 'ArrowRight' && e.shiftKey) {
+        e.preventDefault();
+        stepChapter(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekGlobal(currentGlobalTime() - 15);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekGlobal(currentGlobalTime() + 15);
+      } else if (e.key === '[') {
+        speedIdx = Math.max(0, speedIdx - 1);
+        audio.playbackRate = SPEEDS[speedIdx];
+        speedBtn.textContent = `${SPEEDS[speedIdx].toFixed(2).replace(/\.00$/, '.0')}×`;
+        saveState();
+      } else if (e.key === ']') {
+        speedIdx = Math.min(SPEEDS.length - 1, speedIdx + 1);
+        audio.playbackRate = SPEEDS[speedIdx];
+        speedBtn.textContent = `${SPEEDS[speedIdx].toFixed(2).replace(/\.00$/, '.0')}×`;
+        saveState();
+      }
+    });
+
+    // Parse forum deep-links: ?story=main&ch=122&t=45
+    applyTranscriptVisibility();
+    const params = new URLSearchParams(window.location.search);
+    const qStory = params.get('story');
+    const qCh = params.get('ch');
+    const qT = params.get('t');
+
+    if (qStory && stories.some((s) => s.id === qStory)) {
+      selectStory(qStory, {
+        adhyay: qCh ? Number(qCh) : undefined,
+        t: qT ? Number(qT) : 0,
+        skipSave: true,
+      });
+    } else {
+      const initId = saved.activeStoryId && stories.some((s) => s.id === saved.activeStoryId)
+        ? saved.activeStoryId
+        : stories[0].id;
+      selectStory(initId, { skipSave: true });
+    }
+  </script>
+</Layout>
+
+<style>
+  .shell {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 24px 20px 56px;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #141926;
+    border: 1px solid var(--border-strong);
+    color: var(--accent);
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    z-index: 100;
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 18px var(--accent);
+    flex-shrink: 0;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .subtitle {
+    margin: 2px 0 0;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+
+  .story-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .story-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    transition: all 0.16s ease;
+    text-align: left;
+  }
+
+  .story-tab:hover { background: var(--bg-hover); }
+  .story-tab.active {
+    background: var(--accent-soft);
+    border-color: var(--border-strong);
+  }
+
+  .tab-title { font-weight: 600; font-size: 0.9rem; }
+  .tab-meta { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+
+  .player-card {
+    background: linear-gradient(160deg, rgba(26, 32, 48, 0.96), rgba(16, 20, 31, 0.98));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    margin-bottom: 18px;
+  }
+
+  .now-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+
+  .now-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 9px;
+  }
+
+  .badge {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+
+  .badge-gold {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid rgba(240, 179, 94, 0.35);
+  }
+
+  .badge-purple {
+    background: var(--accent-2-soft);
+    color: var(--accent-2);
+    border: 1px solid rgba(167, 139, 250, 0.35);
+  }
+
+  .badge-dim {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+  }
+
+  h2 { margin: 0; font-size: 1.38rem; font-weight: 700; letter-spacing: -0.02em; }
+  .now-hi { margin: 4px 0 0; font-size: 0.98rem; color: var(--text-muted); }
+
+  .now-stats { text-align: right; }
+  .stat-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+  .stat-value { font-size: 1.25rem; font-weight: 600; color: var(--accent); margin-top: 2px; }
+  .stat-sub { font-size: 0.74rem; color: var(--text-muted); margin-top: 2px; }
+  .mono { font-variant-numeric: tabular-nums; }
+
+  .share-btn {
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: rgba(240, 179, 94, 0.14);
+    border: 1px solid rgba(240, 179, 94, 0.4);
+    color: var(--accent);
+    font-size: 0.76rem;
+    font-weight: 600;
+  }
+  .share-btn:hover { background: rgba(240, 179, 94, 0.25); }
+
+  /* Segmented global scrubber */
+  .timeline-wrap { position: relative; padding-top: 26px; margin-bottom: 12px; }
+  .hover-tip {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    background: #0f1320;
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-size: 0.72rem;
+    padding: 4px 9px;
+    border-radius: 6px;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+  .segmented-bar {
+    position: relative;
+    height: 18px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+  }
+  .bar-segments { position: absolute; inset: 0; border-radius: 999px; overflow: hidden; }
+  .bar-segments :global(.seg) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-right: 1.5px solid rgba(10, 12, 19, 0.9);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .bar-segments :global(.seg.current) { background: rgba(240, 179, 94, 0.24); }
+  .bar-fill {
+    position: absolute;
+    top: 0; left: 0; bottom: 0; width: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #d97706, #f0b35e);
+    pointer-events: none;
+    opacity: 0.85;
+  }
+  .bar-thumb {
+    position: absolute;
+    top: 50%; left: 0;
+    width: 15px; height: 24px;
+    border-radius: 6px;
+    background: #fff;
+    border: 2px solid var(--accent);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    box-shadow: 0 2px 12px rgba(240, 179, 94, 0.55);
+  }
+  .timeline-meta { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-dim); margin-top: 7px; }
+
+  .local-scrub { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .local-label { font-size: 0.72rem; color: var(--text-dim); white-space: nowrap; }
+  #local-range { flex: 1; accent-color: var(--accent-2); height: 4px; cursor: pointer; }
+  .local-pct { font-size: 0.72rem; color: var(--text-muted); min-width: 34px; text-align: right; }
+
+  .controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .ctrl-group { display: flex; align-items: center; gap: 9px; }
+  .play-btn {
+    width: 52px; height: 52px; border-radius: 50%;
+    background: linear-gradient(135deg, #f5c16c, #d97706);
+    color: #0b0d14; font-size: 1.3rem;
+    display: grid; place-items: center;
+    box-shadow: 0 10px 28px rgba(240, 179, 94, 0.38);
+  }
+  .play-btn:hover { transform: scale(1.05); }
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+    display: grid; place-items: center;
+  }
+  .icon-btn.small { width: 34px; height: 34px; }
+  .pill-btn, .speed-btn, .mini-btn {
+    padding: 7px 11px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+    font-size: 0.78rem; font-weight: 600;
+  }
+  .toggle-pill.active, .mini-btn.active {
+    background: var(--accent-2-soft);
+    border-color: rgba(167, 139, 250, 0.45);
+    color: #ddd6fe;
+  }
+  .speed-btn { color: var(--accent); min-width: 56px; }
+  .icon-btn:hover, .pill-btn:hover, .speed-btn:hover, .mini-btn:hover { background: rgba(255, 255, 255, 0.12); }
+  .vol-range { width: 82px; accent-color: var(--accent); cursor: pointer; }
+
+  .live-ticker {
+    margin-top: 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(10, 12, 19, 0.65);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+  }
+  .ticker-text {
+    font-size: 0.92rem;
+    line-height: 1.45;
+    color: var(--text);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .spk-pill {
+    --spk: #94a3b8;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--spk);
+    background: color-mix(in srgb, var(--spk) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--spk) 48%, transparent);
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* Two-column main content: Live Script + Chapters */
+  .content-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+  .content-grid.no-transcript {
+    grid-template-columns: 1fr;
+  }
+
+  .panel {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  h3 { margin: 0; font-size: 0.98rem; font-weight: 600; }
+  .panel-sub { margin: 2px 0 0; font-size: 0.74rem; color: var(--text-muted); }
+
+  .transcript-body {
+    max-height: 540px;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .transcript-body :global(.tr-line) {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    text-align: left;
+    opacity: 0.62;
+    transition: all 0.14s ease;
+    border: 1px solid transparent;
+  }
+  .transcript-body :global(.tr-line:hover) {
+    opacity: 0.92;
+    background: var(--bg-hover);
+  }
+  .transcript-body :global(.tr-line.active) {
+    opacity: 1;
+    background: rgba(240, 179, 94, 0.12);
+    border-color: rgba(240, 179, 94, 0.42);
+    transform: translateX(2px);
+  }
+  .transcript-body :global(.tr-meta) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .transcript-body :global(.tr-time) {
+    font-size: 0.7rem;
+    color: var(--text-dim);
+  }
+  .transcript-body :global(.tr-text) {
+    font-size: 0.94rem;
+    line-height: 1.55;
+    color: var(--text);
+  }
+  .empty-msg {
+    padding: 28px 16px;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 0.85rem;
+  }
+
+  #chapter-search {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 7px 11px;
+    border-radius: 9px;
+    font-size: 0.8rem;
+    width: 170px;
+    outline: none;
+  }
+  #chapter-search:focus { border-color: var(--border-strong); }
+
+  .chapter-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 540px;
+    overflow-y: auto;
+  }
+  .chapter-list :global(.ch-row) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  }
+  .chapter-list :global(.ch-row:hover) { background: var(--bg-hover); }
+  .chapter-list :global(.ch-row.active) {
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+  }
+  .chapter-list :global(.ch-main) {
+    display: grid;
+    grid-template-columns: 42px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 10px 11px 14px;
+    text-align: left;
+    min-width: 0;
+  }
+  .chapter-list :global(.ch-link-btn) {
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    opacity: 0.65;
+  }
+  .chapter-list :global(.ch-link-btn:hover) { opacity: 1; }
+  .chapter-list :global(.ch-num) {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--accent);
+    background: rgba(240, 179, 94, 0.12);
+    border-radius: 7px;
+    text-align: center;
+    padding: 5px 3px;
+  }
+  .chapter-list :global(.ch-text) { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .chapter-list :global(.ch-title) {
+    font-weight: 600; font-size: 0.86rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chapter-list :global(.ch-hi) {
+    font-size: 0.76rem; color: var(--text-muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chapter-list :global(.ch-times) {
+    display: flex; flex-direction: column; align-items: flex-end;
+    font-size: 0.72rem; gap: 2px; white-space: nowrap;
+  }
+  .chapter-list :global(.ch-start) { color: var(--text-dim); }
+  .chapter-list :global(.ch-dur) { color: var(--text); font-weight: 600; }
+
+  .footer {
+    margin-top: 20px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.74rem;
+    color: var(--text-dim);
+  }
+  kbd, code {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+  }
+
+  @media (max-width: 900px) {
+    .content-grid { grid-template-columns: 1fr; }
+    .transcript-body, .chapter-list { max-height: 400px; }
+  }
+  @media (max-width: 640px) {
+    .player-card { padding: 16px; }
+    .now-right, .now-stats { align-items: flex-start; text-align: left; }
+    .timeline-meta span:nth-child(2) { display: none; }
+    #chapter-search { width: 100%; }
+  }
+</style>

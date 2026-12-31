@@ -1,0 +1,82 @@
+---
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const {
+  title,
+  description = 'Interactive chapter-indexed audio drama player powered by Astro and voice-optimized Opus.',
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0b0d14" />
+    <title>{title}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --bg: #0a0c13;
+    --bg-elevated: #121622;
+    --bg-card: #161b29;
+    --bg-hover: #1e2538;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(240, 179, 94, 0.45);
+    --text: #eef1f7;
+    --text-muted: #98a2b8;
+    --text-dim: #667085;
+    --accent: #f0b35e;
+    --accent-soft: rgba(240, 179, 94, 0.16);
+    --accent-2: #a78bfa;
+    --accent-2-soft: rgba(167, 139, 250, 0.16);
+    --danger: #f87171;
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background:
+      radial-gradient(ellipse 900px 500px at 15% -10%, rgba(240, 179, 94, 0.09), transparent 60%),
+      radial-gradient(ellipse 700px 450px at 90% 5%, rgba(167, 139, 250, 0.07), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: inherit;
+  }
+
+  input {
+    font-family: inherit;
+  }
+</style>
