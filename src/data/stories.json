@@ -445,7 +445,7 @@
     {
       "audioFile": "audio/side_story_1.ogg",
       "audioUrl": "https://files.catbox.moe/8sp35b.ogg",
-      "chapterCount": 5,
+      "chapterCount": 6,
       "chapters": [
         {
           "adhyay": 1,
@@ -506,18 +506,31 @@
           "titleHi": "नयी खिड़की",
           "transcriptFile": "transcripts/ss1_5.json",
           "transcriptLines": 197
+        },
+        {
+          "adhyay": 6,
+          "audioUrl": "https://files.catbox.moe/h8319e.ogg",
+          "chapterId": "ss1o6",
+          "duration": 3200.16,
+          "end": 13281.02,
+          "index": 6,
+          "start": 10080.86,
+          "title": "Anakahe ishare",
+          "titleHi": "अनकहे इशारे",
+          "transcriptFile": "transcripts/ss1_6.json",
+          "transcriptLines": 223
         }
       ],
       "codec": "Opus 20k VBR Mono (Ogg)",
       "firstAdhyay": 1,
       "id": "ss1",
-      "lastAdhyay": 5,
+      "lastAdhyay": 6,
       "localAudioFile": "audio/side_story_1.ogg",
       "sizeBytes": 22904638,
       "sizeMB": 21.84,
       "subtitle": "बीरखेड़ा की रीत : एक खामोश नाता",
       "title": "Beerkheda Ki Reet",
-      "totalDuration": 10079.67
+      "totalDuration": 13281.02
     }
   ]
 }
