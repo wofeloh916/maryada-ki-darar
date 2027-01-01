@@ -3,7 +3,7 @@
     {
       "audioFile": "audio/main_story.ogg",
       "audioUrl": "https://files.catbox.moe/gcl1s3.ogg",
-      "chapterCount": 33,
+      "chapterCount": 34,
       "chapters": [
         {
           "adhyay": 101,
@@ -403,18 +403,31 @@
           "titleHi": "अधूरी रात",
           "transcriptFile": "transcripts/main_133.json",
           "transcriptLines": 83
+        },
+        {
+          "adhyay": 134,
+          "audioUrl": "https://files.catbox.moe/7mxnry.ogg",
+          "chapterId": "p9o107",
+          "duration": 1171.83,
+          "end": 41447.65,
+          "index": 34,
+          "start": 40275.82,
+          "title": "Sone ki payal",
+          "titleHi": "सोने की पायल",
+          "transcriptFile": "transcripts/main_134.json",
+          "transcriptLines": 80
         }
       ],
       "codec": "Opus 20k VBR Mono (Ogg)",
       "firstAdhyay": 101,
       "id": "main",
-      "lastAdhyay": 133,
+      "lastAdhyay": 134,
       "localAudioFile": "audio/main_story.ogg",
       "sizeBytes": 81884849,
       "sizeMB": 78.09,
       "subtitle": "मर्यादा की दरारें — मुख्य कथा",
       "title": "Maryada Ki Dararein",
-      "totalDuration": 40274.62
+      "totalDuration": 41447.65
     },
     {
       "audioFile": "audio/side_story_1.ogg",
