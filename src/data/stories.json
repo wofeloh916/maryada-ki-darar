@@ -3,7 +3,7 @@
     {
       "audioFile": "audio/main_story.ogg",
       "audioUrl": "https://files.catbox.moe/gcl1s3.ogg",
-      "chapterCount": 34,
+      "chapterCount": 35,
       "chapters": [
         {
           "adhyay": 101,
@@ -416,18 +416,31 @@
           "titleHi": "सोने की पायल",
           "transcriptFile": "transcripts/main_134.json",
           "transcriptLines": 80
+        },
+        {
+          "adhyay": 135,
+          "audioUrl": "https://files.catbox.moe/d8a6gv.ogg",
+          "chapterId": "p9o108",
+          "duration": 1433.21,
+          "end": 42882.06,
+          "index": 35,
+          "start": 41448.85,
+          "title": "Aakhiri vafadari",
+          "titleHi": "आख़िरी वफ़ादारी",
+          "transcriptFile": "transcripts/main_135.json",
+          "transcriptLines": 105
         }
       ],
       "codec": "Opus 20k VBR Mono (Ogg)",
       "firstAdhyay": 101,
       "id": "main",
-      "lastAdhyay": 134,
+      "lastAdhyay": 135,
       "localAudioFile": "audio/main_story.ogg",
       "sizeBytes": 81884849,
       "sizeMB": 78.09,
       "subtitle": "मर्यादा की दरारें — मुख्य कथा",
       "title": "Maryada Ki Dararein",
-      "totalDuration": 41447.65
+      "totalDuration": 42882.06
     },
     {
       "audioFile": "audio/side_story_1.ogg",
