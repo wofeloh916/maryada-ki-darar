@@ -3,7 +3,7 @@
     {
       "audioFile": "audio/main_story.ogg",
       "audioUrl": "https://files.catbox.moe/gcl1s3.ogg",
-      "chapterCount": 35,
+      "chapterCount": 36,
       "chapters": [
         {
           "adhyay": 101,
@@ -429,18 +429,31 @@
           "titleHi": "आख़िरी वफ़ादारी",
           "transcriptFile": "transcripts/main_135.json",
           "transcriptLines": 105
+        },
+        {
+          "adhyay": 136,
+          "audioUrl": "https://files.catbox.moe/ca4e2a.ogg",
+          "chapterId": "p10o109",
+          "duration": 2050.69,
+          "end": 44933.95,
+          "index": 36,
+          "start": 42883.26,
+          "title": "Aadhi raat ka sach",
+          "titleHi": "आधी रात का सच",
+          "transcriptFile": "transcripts/main_136.json",
+          "transcriptLines": 145
         }
       ],
       "codec": "Opus 20k VBR Mono (Ogg)",
       "firstAdhyay": 101,
       "id": "main",
-      "lastAdhyay": 135,
+      "lastAdhyay": 136,
       "localAudioFile": "audio/main_story.ogg",
       "sizeBytes": 81884849,
       "sizeMB": 78.09,
       "subtitle": "मर्यादा की दरारें — मुख्य कथा",
       "title": "Maryada Ki Dararein",
-      "totalDuration": 42882.06
+      "totalDuration": 44933.95
     },
     {
       "audioFile": "audio/side_story_1.ogg",
