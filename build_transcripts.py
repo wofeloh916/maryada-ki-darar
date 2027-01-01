@@ -39,6 +39,8 @@ SPEAKER_LABELS = {
     "balwant": ("बलवंत", "Balwant"),
     "doctor": ("डॉक्टर", "Doctor"),
     "nurse": ("नर्स", "Nurse"),
+    "rashmi": ("रश्मि", "Rashmi"),
+    "colleague": ("सहकर्मी", "Colleague"),
     "bablu": ("बबलू", "Bablu"),
     "bujurg": ("बुजुर्ग", "Elder"),
     "sahukar": ("साहूकार", "Sahukar"),

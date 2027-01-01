@@ -1,12 +1,137 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import storiesData from '../data/stories.json';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const base = import.meta.env.BASE_URL.endsWith('/')
   ? import.meta.env.BASE_URL
   : `${import.meta.env.BASE_URL}/`;
 
-const stories = storiesData.stories;
+const stories = JSON.parse(JSON.stringify(storiesData.stories));
+const useLocalAudio = process.env.LOCAL_AUDIO === '1';
+const localAudioMap: Record<string, string> = {};
+
+if (useLocalAudio) {
+  const rootDir = path.resolve(process.cwd(), '..');
+  const outputsDir = path.join(rootDir, 'tts_engine', 'outputs');
+  const statePath = path.join(rootDir, 'clanstudio_state.json');
+  let stateChapters: Record<string, any> = {};
+  try {
+    if (fs.existsSync(statePath)) {
+      stateChapters = JSON.parse(fs.readFileSync(statePath, 'utf8')).chapters || {};
+    }
+  } catch {}
+
+  if (fs.existsSync(outputsDir)) {
+    const discovered: Array<{
+      storyKey: string;
+      adhyay: number;
+      dirName: string;
+      fullDir: string;
+      oggFile: string;
+      mtime: number;
+    }> = [];
+
+    for (const entry of fs.readdirSync(outputsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const dirName = entry.name;
+      let storyKey = '';
+      let adhyay = 0;
+      const mMain = /^adhyay_(\d+)_/.exec(dirName);
+      const mSide = /^(ss\d+)_adhyay_(\d+)_/.exec(dirName);
+      if (mSide) { storyKey = mSide[1]; adhyay = Number(mSide[2]); }
+      else if (mMain) { storyKey = 'main'; adhyay = Number(mMain[1]); }
+      if (!storyKey || !adhyay) continue;
+
+      const fullDir = path.join(outputsDir, dirName);
+      let files: string[] = [];
+      try {
+        files = fs.readdirSync(fullDir).filter((f) => f.toLowerCase().endsWith('_master.ogg'));
+      } catch {
+        continue;
+      }
+      if (!files.length) continue;
+      const chosen = files.find((f) => !f.toLowerCase().includes('_omni_master.ogg')) || files[0];
+      let mtime = 0;
+      try { mtime = fs.statSync(path.join(fullDir, chosen)).mtimeMs; } catch {}
+      discovered.push({ storyKey, adhyay, dirName, fullDir, oggFile: chosen, mtime });
+    }
+
+    // Deduplicate per story:adhyay keeping newest built .ogg
+    const bestByKey = new Map<string, (typeof discovered)[number]>();
+    for (const item of discovered) {
+      const key = `${item.storyKey}:${item.adhyay}`;
+      const prev = bestByKey.get(key);
+      if (!prev || item.mtime > prev.mtime) bestByKey.set(key, item);
+    }
+
+    for (const [key, item] of bestByKey.entries()) {
+      localAudioMap[key] = `/__local_audio/${encodeURIComponent(item.dirName)}/${encodeURIComponent(item.oggFile)}`;
+
+      // Auto-inject unpublished local-only chapters so you can review them before Catbox upload!
+      const story = stories.find((s: any) => s.id === item.storyKey);
+      if (!story) continue;
+      if (story.chapters.some((c: any) => Number(c.adhyay) === item.adhyay)) continue;
+
+      let dur = 0;
+      let manifestTitle = '';
+      const manifestPath = path.join(item.fullDir, 'manifest.json');
+      try {
+        if (fs.existsSync(manifestPath)) {
+          const mf = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+          dur = Number(mf.total_duration_s || 0);
+          manifestTitle = String(mf.title || '');
+        }
+      } catch {}
+
+      let chapterId = `${item.storyKey}_${item.adhyay}`;
+      let titleHi = '';
+      for (const [cid, cs] of Object.entries(stateChapters)) {
+        if ((cs.story_key || 'main') === item.storyKey && Number(cs.adhyay) === item.adhyay) {
+          chapterId = cid;
+          titleHi = String(cs.title || '');
+          break;
+        }
+      }
+      const slugTitle = manifestTitle
+        .replace(/^Adhyay\s+\d+\s*-\s*/i, '')
+        .trim() || item.dirName.replace(/^(?:ss\d+_)?adhyay_\d+_-_/, '').replace(/_/g, ' ');
+
+      const prevEnd = story.chapters.reduce((mx: number, c: any) => Math.max(mx, Number(c.end || 0)), 0);
+      const start = story.chapters.length ? Math.round((prevEnd + 1.2) * 100) / 100 : 0;
+      const end = Math.round((start + dur) * 100) / 100;
+
+      story.chapters.push({
+        index: story.chapters.length + 1,
+        adhyay: item.adhyay,
+        chapterId,
+        title: slugTitle,
+        titleHi,
+        start,
+        duration: Math.round(dur * 100) / 100,
+        end,
+        localOnly: true,
+        transcriptFile: `/__local_transcript/${item.storyKey}_${item.adhyay}.json`,
+        transcriptLines: 0,
+      });
+    }
+
+    // Recompute totals for any story that received local unpublished chapters
+    for (const story of stories) {
+      story.chapters.sort((a: any, b: any) => Number(a.adhyay) - Number(b.adhyay));
+      story.chapters.forEach((c: any, idx: number) => { c.index = idx + 1; });
+      if (story.chapters.length) {
+        story.chapterCount = story.chapters.length;
+        story.firstAdhyay = story.chapters[0].adhyay;
+        story.lastAdhyay = story.chapters[story.chapters.length - 1].adhyay;
+        story.totalDuration = Math.round(
+          story.chapters.reduce((mx: number, c: any) => Math.max(mx, Number(c.end || 0)), 0) * 100,
+        ) / 100;
+      }
+    }
+  }
+}
 ---
 
 <Layout title="Maryada Ki Darar">
@@ -39,13 +164,13 @@ const stories = storiesData.stories;
 
     <div class="toast" id="toast" hidden></div>
 
-    <section class="player-card" aria-label="Audio player">
+    <section class="player-card" id="player-card" aria-label="Audio player">
       <div class="now-header">
         <div class="now-info">
           <div class="badges">
             <span class="badge badge-gold" id="now-story-badge">—</span>
             <span class="badge badge-dim" id="now-codec-badge">—</span>
-            <span class="badge badge-dim" id="now-source-badge">Catbox</span>
+            <span class="badge badge-dim" id="now-source-badge">{useLocalAudio ? 'Local' : 'Catbox'}</span>
             <span class="badge badge-purple" id="now-resume-badge" hidden>Resumed</span>
           </div>
           <h2 id="now-title">Loading…</h2>
@@ -118,7 +243,11 @@ const stories = storiesData.stories;
           <button class="pill-btn toggle-pill active" id="btn-toggle-transcript" title="Show/hide live speaker transcript">
             💬 Script
           </button>
-          <button class="speed-btn mono" id="btn-speed" title="Playback speed ([ / ])">1.0×</button>
+          <div class="speed-group" role="group" aria-label="Playback speed controls">
+            <button class="speed-step-btn" id="btn-speed-dec" title="Decrease speed by 0.1× ([)" aria-label="Decrease playback speed">−</button>
+            <button class="speed-btn mono" id="btn-speed" title="Click to increase by 0.1× (cycles back to 0.5× after 2.5×)">1.5×</button>
+            <button class="speed-step-btn" id="btn-speed-inc" title="Increase speed by 0.1× (])" aria-label="Increase playback speed">+</button>
+          </div>
           <button class="icon-btn small" id="btn-mute" title="Mute / Unmute" aria-label="Mute">🔊</button>
           <input
             type="range"
@@ -166,26 +295,88 @@ const stories = storiesData.stories;
             <h3 id="list-heading">Chapters</h3>
             <p class="panel-sub" id="list-sub">Select a chapter or copy its forum link</p>
           </div>
-          <input
-            type="search"
-            id="chapter-search"
-            placeholder="Filter Adhyay / title…"
-            autocomplete="off"
-          />
+          <div class="chapter-header-actions">
+            <button class="mini-btn sort-btn active" id="btn-sort-chapters" title="Toggle chapter sort order">
+              ↓ Newest
+            </button>
+            <input
+              type="search"
+              id="chapter-search"
+              placeholder="Filter Adhyay / title…"
+              autocomplete="off"
+            />
+          </div>
         </div>
         <div class="chapter-list" id="chapter-list"></div>
       </section>
     </div>
 
     <footer class="footer">
-      <span>Shortcuts: <kbd>Space</kbd> Play · <kbd>←</kbd>/<kbd>→</kbd> ±15s · <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> Chapter · <kbd>[</kbd>/<kbd>]</kbd> Speed</span>
+      <span>Shortcuts: <kbd>Space</kbd> Play · <kbd>←</kbd>/<kbd>→</kbd> ±15s · <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> Chapter · <kbd>[</kbd>/<kbd>]</kbd> Speed (±0.1×)</span>
       <span>Deep-links: <code>?story=main&amp;ch=122</code> or <code>?story=ss1&amp;ch=3&amp;t=120</code></span>
     </footer>
   </main>
 
-  <script define:vars={{ stories, base }}>
+  <!-- Floating mini media controller shown when main player scrolls out of view -->
+  <aside class="floating-player" id="floating-player" aria-label="Floating audio controls" aria-hidden="true">
+    <div
+      class="fp-progress"
+      id="fp-progress"
+      role="slider"
+      tabindex="0"
+      aria-label="Seek within current chapter"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="0"
+      title="Click or drag to seek"
+    >
+      <div class="fp-hover-tip" id="fp-hover-tip" hidden></div>
+      <div class="fp-progress-track" id="fp-progress-track">
+        <div class="fp-progress-fill" id="fp-progress-fill"></div>
+        <div class="fp-progress-thumb" id="fp-progress-thumb"></div>
+      </div>
+    </div>
+    <div class="fp-inner">
+      <div class="fp-info">
+        <span class="fp-title" id="fp-title">Loading…</span>
+        <span class="fp-clock mono" id="fp-clock">00:00 / 00:00</span>
+      </div>
+      <div class="fp-controls">
+        <button class="icon-btn small" id="fp-prev" title="Previous chapter" aria-label="Previous chapter">⏮</button>
+        <button class="pill-btn fp-pill" id="fp-back-15" title="Back 15 seconds">−15s</button>
+        <button class="play-btn fp-play" id="fp-play" title="Play / Pause" aria-label="Play">
+          <span id="fp-play-icon">▶</span>
+        </button>
+        <button class="pill-btn fp-pill" id="fp-fwd-15" title="Forward 15 seconds">+15s</button>
+        <button class="icon-btn small" id="fp-next" title="Next chapter" aria-label="Next chapter">⏭</button>
+      </div>
+      <div class="fp-right">
+        <div class="speed-group compact" role="group" aria-label="Floating playback speed controls">
+          <button class="speed-step-btn" id="fp-speed-dec" title="Decrease speed by 0.1×" aria-label="Decrease speed">−</button>
+          <button class="speed-btn mono" id="fp-speed" title="Click to increase by 0.1× (cycles back to 0.5×)">1.5×</button>
+          <button class="speed-step-btn" id="fp-speed-inc" title="Increase speed by 0.1×" aria-label="Increase speed">+</button>
+        </div>
+        <button class="icon-btn small" id="fp-top" title="Scroll back to full player" aria-label="Back to top">↑</button>
+      </div>
+    </div>
+  </aside>
+
+  <script define:vars={{ stories, base, useLocalAudio, localAudioMap }}>
     const STORAGE_KEY = 'maryada_ki_darar_audio_v1';
-    const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+    const SPEED_MIN = 0.5;
+    const SPEED_MAX = 2.5;
+    const SPEED_STEP = 0.1;
+    const SPEED_DEFAULT = 1.5;
+
+    function clampSpeed(v) {
+      const n = Math.round(Number(v) * 10) / 10;
+      if (!Number.isFinite(n)) return SPEED_DEFAULT;
+      return Math.min(SPEED_MAX, Math.max(SPEED_MIN, n));
+    }
+
+    function fmtSpeed(v) {
+      return `${clampSpeed(v).toFixed(1)}×`;
+    }
 
     const SPEAKER_COLORS = {
       narrator: '#94a3b8',
@@ -198,6 +389,9 @@ const stories = storiesData.stories;
       balwant: '#818cf8',
       doctor: '#38bdf8',
       nurse: '#f472b6',
+      rashmi: '#f59e0b',
+      colleague: '#22d3ee',
+      jeweler: '#eab308',
       bablu: '#fb923c',
       bujurg: '#d6a46d',
       sahukar: '#e879f9',
@@ -231,7 +425,9 @@ const stories = storiesData.stories;
     const back15Btn = document.getElementById('btn-back-15');
     const fwd15Btn = document.getElementById('btn-fwd-15');
     const toggleTranscriptBtn = document.getElementById('btn-toggle-transcript');
+    const speedDecBtn = document.getElementById('btn-speed-dec');
     const speedBtn = document.getElementById('btn-speed');
+    const speedIncBtn = document.getElementById('btn-speed-inc');
     const muteBtn = document.getElementById('btn-mute');
     const volRange = document.getElementById('vol-range');
     const liveTicker = document.getElementById('live-ticker');
@@ -244,8 +440,28 @@ const stories = storiesData.stories;
     const autoScrollBtn = document.getElementById('btn-autoscroll');
     const listHeading = document.getElementById('list-heading');
     const listSub = document.getElementById('list-sub');
+    const sortChaptersBtn = document.getElementById('btn-sort-chapters');
     const searchInput = document.getElementById('chapter-search');
     const chapterList = document.getElementById('chapter-list');
+    const playerCard = document.getElementById('player-card');
+    const floatingPlayer = document.getElementById('floating-player');
+    const fpProgress = document.getElementById('fp-progress');
+    const fpProgressTrack = document.getElementById('fp-progress-track');
+    const fpProgressFill = document.getElementById('fp-progress-fill');
+    const fpProgressThumb = document.getElementById('fp-progress-thumb');
+    const fpHoverTip = document.getElementById('fp-hover-tip');
+    const fpTitle = document.getElementById('fp-title');
+    const fpClock = document.getElementById('fp-clock');
+    const fpPrevBtn = document.getElementById('fp-prev');
+    const fpNextBtn = document.getElementById('fp-next');
+    const fpBack15Btn = document.getElementById('fp-back-15');
+    const fpFwd15Btn = document.getElementById('fp-fwd-15');
+    const fpPlayBtn = document.getElementById('fp-play');
+    const fpPlayIcon = document.getElementById('fp-play-icon');
+    const fpSpeedDecBtn = document.getElementById('fp-speed-dec');
+    const fpSpeedBtn = document.getElementById('fp-speed');
+    const fpSpeedIncBtn = document.getElementById('fp-speed-inc');
+    const fpTopBtn = document.getElementById('fp-top');
 
     function fmtClock(sec) {
       sec = Math.max(0, Math.floor(sec || 0));
@@ -323,7 +539,8 @@ const stories = storiesData.stories;
           local: Math.max(0, currentLocalTime()),
         };
       }
-      saved.speed = speedIdx;
+      saved.speedVal = speedVal;
+      saved.chapterSort = chapterSort;
       saved.volume = audio.volume;
       saved.showTranscript = showTranscript;
       saved.autoScroll = autoScroll;
@@ -332,11 +549,17 @@ const stories = storiesData.stories;
       } catch {}
     }
 
-    // Hybrid source resolver: standalone chapter `audioUrl` OR shared story archive `audioUrl`
+    // Hybrid source resolver: local .ogg files when LOCAL_AUDIO=1, otherwise Catbox URLs
     function chapterSrc(story, ch) {
-      if (ch && ch.audioUrl) return { url: ch.audioUrl, standalone: true };
+      if (useLocalAudio) {
+        const localCh = ch && localAudioMap[`${story.id}:${ch.adhyay}`];
+        if (localCh) return { url: localCh, standalone: true, isLocal: true };
+        if (ch && ch.audioUrl) return { url: ch.audioUrl, standalone: true, isLocal: false };
+        return { url: `${base}${story.localAudioFile || story.audioFile}`, standalone: false, isLocal: true };
+      }
+      if (ch && ch.audioUrl) return { url: ch.audioUrl, standalone: true, isLocal: false };
       const url = story.audioUrl || `${base}${story.audioFile}`;
-      return { url, standalone: false };
+      return { url, standalone: false, isLocal: false };
     }
 
     const saved = loadState();
@@ -344,11 +567,13 @@ const stories = storiesData.stories;
     let activeChIdx = 0;
     let currentSrcUrl = '';
     let currentIsStandalone = false;
-    let speedIdx = typeof saved.speed === 'number' && SPEEDS[saved.speed] ? saved.speed : 1;
+    let speedVal = typeof saved.speedVal === 'number' ? clampSpeed(saved.speedVal) : SPEED_DEFAULT;
+    let chapterSort = saved.chapterSort === 'asc' ? 'asc' : 'desc';
     let showTranscript = saved.showTranscript !== false;
     let autoScroll = saved.autoScroll !== false;
     let isDraggingGlobal = false;
     let isDraggingLocal = false;
+    let isDraggingFloat = false;
     let lastSaveMs = 0;
 
     // Transcript cache: key -> { lines: [...] }
@@ -393,6 +618,7 @@ const stories = storiesData.stories;
     const trackedPlays = new Set();
 
     function sendGc(path, title, isEvent = false) {
+      if (useLocalAudio) return;
       try {
         if (window.goatcounter && typeof window.goatcounter.count === 'function') {
           window.goatcounter.count({ path, title, event: isEvent });
@@ -453,10 +679,35 @@ const stories = storiesData.stories;
       });
     }
 
+    function applySpeed(nextVal, persist = true) {
+      speedVal = clampSpeed(nextVal);
+      audio.playbackRate = speedVal;
+      const lbl = fmtSpeed(speedVal);
+      speedBtn.textContent = lbl;
+      fpSpeedBtn.textContent = lbl;
+      speedDecBtn.disabled = speedVal <= SPEED_MIN;
+      fpSpeedDecBtn.disabled = speedVal <= SPEED_MIN;
+      speedIncBtn.disabled = speedVal >= SPEED_MAX;
+      fpSpeedIncBtn.disabled = speedVal >= SPEED_MAX;
+      if (persist) saveState();
+    }
+
+    function applySortButton() {
+      const isDesc = chapterSort === 'desc';
+      sortChaptersBtn.textContent = isDesc ? '↓ Newest' : '↑ Oldest';
+      sortChaptersBtn.classList.toggle('active', isDesc);
+      sortChaptersBtn.title = isDesc
+        ? 'Showing newest chapters first (click for oldest first)'
+        : 'Showing oldest chapters first (click for newest first)';
+    }
+
     function renderChapterList() {
       const q = (searchInput.value || '').trim().toLowerCase();
       chapterList.innerHTML = '';
-      activeStory.chapters.forEach((ch, idx) => {
+      const order = activeStory.chapters.map((_, i) => i);
+      if (chapterSort === 'desc') order.reverse();
+      order.forEach((idx) => {
+        const ch = activeStory.chapters[idx];
         const hay = `${ch.adhyay} ${ch.chapterId} ${ch.title} ${ch.titleHi || ''}`.toLowerCase();
         if (q && !hay.includes(q)) return;
 
@@ -466,6 +717,12 @@ const stories = storiesData.stories;
 
         const mainBtn = document.createElement('button');
         mainBtn.className = 'ch-main';
+        const hasLocal = useLocalAudio && Boolean(localAudioMap[`${activeStory.id}:${ch.adhyay}`]);
+        const startLabel = ch.localOnly
+          ? 'Local · Draft'
+          : ch.audioUrl
+            ? (hasLocal ? 'Local' : 'Catbox')
+            : '@ ' + fmtFull(ch.start);
         mainBtn.innerHTML = `
           <span class="ch-num mono">${ch.adhyay}</span>
           <span class="ch-text">
@@ -473,7 +730,7 @@ const stories = storiesData.stories;
             ${ch.titleHi ? `<span class="ch-hi">${ch.titleHi}</span>` : ''}
           </span>
           <span class="ch-times mono">
-            <span class="ch-start">${ch.audioUrl ? 'Catbox' : '@ ' + fmtFull(ch.start)}</span>
+            <span class="ch-start${ch.localOnly ? ' local-draft' : ''}">${startLabel}</span>
             <span class="ch-dur">${fmtClock(ch.duration)}</span>
           </span>
         `;
@@ -515,7 +772,8 @@ const stories = storiesData.stories;
       let payload = transcriptCache.get(key);
       if (!payload) {
         try {
-          const res = await fetch(`${base}${ch.transcriptFile}`);
+          const trUrl = ch.transcriptFile.startsWith('/') ? ch.transcriptFile : `${base}${ch.transcriptFile}`;
+          const res = await fetch(trUrl);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           payload = await res.json();
           transcriptCache.set(key, payload);
@@ -629,12 +887,23 @@ const stories = storiesData.stories;
 
       nowTitle.textContent = `Adhyay ${ch.adhyay} — ${ch.title}`;
       nowTitleHi.textContent = ch.titleHi || '';
-      nowSourceBadge.textContent = ch.audioUrl ? 'Catbox (Chapter)' : 'Catbox (Archive)';
+      const srcInfo = chapterSrc(activeStory, ch);
+      nowSourceBadge.textContent = ch.localOnly
+        ? 'Local (Unpublished)'
+        : srcInfo.isLocal
+          ? (srcInfo.standalone ? 'Local (Chapter)' : 'Local (Archive)')
+          : (srcInfo.standalone ? 'Catbox (Chapter)' : 'Catbox (Archive)');
 
       const localPos = Math.min(ch.duration, Math.max(0, gT - ch.start));
       const lFrac = ch.duration > 0 ? localPos / ch.duration : 0;
-      chapterClock.textContent = `${fmtClock(localPos)} / ${fmtClock(ch.duration)}`;
+      const clockStr = `${fmtClock(localPos)} / ${fmtClock(ch.duration)}`;
+      chapterClock.textContent = clockStr;
       globalClock.textContent = `Total ${fmtFull(gT)} / ${fmtFull(total)}`;
+      fpTitle.textContent = `Adhyay ${ch.adhyay} — ${ch.title}`;
+      fpClock.textContent = clockStr;
+      fpProgressFill.style.width = `${lFrac * 100}%`;
+      fpProgressThumb.style.left = `${lFrac * 100}%`;
+      fpProgress.setAttribute('aria-valuenow', String(Math.round(lFrac * 100)));
       if (!isDraggingLocal) localRange.value = String(Math.round(lFrac * 1000));
       localPct.textContent = `${Math.round(lFrac * 100)}%`;
 
@@ -661,7 +930,7 @@ const stories = storiesData.stories;
       const desiredTime = standalone ? targetLocalSec : ch.start + targetLocalSec;
 
       const applySeek = () => {
-        audio.playbackRate = SPEEDS[speedIdx];
+        audio.playbackRate = speedVal;
         audio.currentTime = Math.max(0, desiredTime);
         syncUI(ch.start + targetLocalSec);
         saveState();
@@ -734,8 +1003,9 @@ const stories = storiesData.stories;
       renderSegments();
       activeChIdx = -1;
       loadedTranscriptKey = '';
+      applySortButton();
       renderChapterList();
-      speedBtn.textContent = `${SPEEDS[speedIdx].toFixed(2).replace(/\.00$/, '.0')}×`;
+      applySpeed(speedVal, false);
 
       let startIdx = 0;
       let startLocal = 0;
@@ -845,12 +1115,119 @@ const stories = storiesData.stories;
       saveState();
     });
 
-    speedBtn.addEventListener('click', () => {
-      speedIdx = (speedIdx + 1) % SPEEDS.length;
-      audio.playbackRate = SPEEDS[speedIdx];
-      speedBtn.textContent = `${SPEEDS[speedIdx].toFixed(2).replace(/\.00$/, '.0')}×`;
+    function stepSpeed(delta) {
+      applySpeed(speedVal + delta);
+    }
+
+    function cycleSpeedUp() {
+      const next = speedVal >= SPEED_MAX ? SPEED_MIN : speedVal + SPEED_STEP;
+      applySpeed(next);
+    }
+
+    speedDecBtn.addEventListener('click', () => stepSpeed(-SPEED_STEP));
+    speedBtn.addEventListener('click', cycleSpeedUp);
+    speedIncBtn.addEventListener('click', () => stepSpeed(SPEED_STEP));
+    fpSpeedDecBtn.addEventListener('click', () => stepSpeed(-SPEED_STEP));
+    fpSpeedBtn.addEventListener('click', cycleSpeedUp);
+    fpSpeedIncBtn.addEventListener('click', () => stepSpeed(SPEED_STEP));
+
+    fpPlayBtn.addEventListener('click', () => playBtn.click());
+    fpPrevBtn.addEventListener('click', () => stepChapter(-1));
+    fpNextBtn.addEventListener('click', () => stepChapter(1));
+    fpBack15Btn.addEventListener('click', () => seekGlobal(currentGlobalTime() - 15));
+    fpFwd15Btn.addEventListener('click', () => seekGlobal(currentGlobalTime() + 15));
+    fpTopBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+
+    function fpFracFromPointer(clientX) {
+      const rect = (fpProgressTrack || fpProgress).getBoundingClientRect();
+      return Math.min(1, Math.max(0, (clientX - rect.left) / (rect.width || 1)));
+    }
+
+    function showFpHoverTip(clientX) {
+      const ch = activeStory.chapters[activeChIdx];
+      if (!ch) return;
+      const frac = fpFracFromPointer(clientX);
+      fpHoverTip.hidden = false;
+      fpHoverTip.style.left = `${Math.min(92, Math.max(8, frac * 100))}%`;
+      fpHoverTip.textContent = fmtClock(frac * ch.duration);
+    }
+
+    fpProgress.addEventListener('pointerdown', (e) => {
+      const ch = activeStory.chapters[activeChIdx];
+      if (!ch) return;
+      isDraggingFloat = true;
+      fpProgress.classList.add('dragging');
+      fpProgress.setPointerCapture(e.pointerId);
+      showFpHoverTip(e.clientX);
+      syncUI(ch.start + fpFracFromPointer(e.clientX) * ch.duration);
+    });
+    fpProgress.addEventListener('pointermove', (e) => {
+      const ch = activeStory.chapters[activeChIdx];
+      if (!ch) return;
+      showFpHoverTip(e.clientX);
+      if (isDraggingFloat) {
+        syncUI(ch.start + fpFracFromPointer(e.clientX) * ch.duration);
+      }
+    });
+    fpProgress.addEventListener('pointerup', (e) => {
+      if (!isDraggingFloat) return;
+      isDraggingFloat = false;
+      fpProgress.classList.remove('dragging');
+      fpProgress.releasePointerCapture(e.pointerId);
+      const ch = activeStory.chapters[activeChIdx];
+      if (ch) {
+        jumpToChapter(activeChIdx, fpFracFromPointer(e.clientX) * ch.duration, !audio.paused);
+      }
+    });
+    fpProgress.addEventListener('pointercancel', () => {
+      isDraggingFloat = false;
+      fpProgress.classList.remove('dragging');
+      fpHoverTip.hidden = true;
+    });
+    fpProgress.addEventListener('pointerleave', () => {
+      if (!isDraggingFloat) fpHoverTip.hidden = true;
+    });
+    fpProgress.addEventListener('keydown', (e) => {
+      const ch = activeStory.chapters[activeChIdx];
+      if (!ch) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        jumpToChapter(activeChIdx, Math.max(0, currentLocalTime() - 10), !audio.paused);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        jumpToChapter(activeChIdx, Math.min(ch.duration, currentLocalTime() + 10), !audio.paused);
+      }
+    });
+
+    sortChaptersBtn.addEventListener('click', () => {
+      chapterSort = chapterSort === 'desc' ? 'asc' : 'desc';
+      applySortButton();
+      renderChapterList();
       saveState();
     });
+
+    function setFloatingVisible(visible) {
+      floatingPlayer.classList.toggle('visible', visible);
+      floatingPlayer.setAttribute('aria-hidden', String(!visible));
+      toastEl.classList.toggle('above-float', visible);
+    }
+
+    if ('IntersectionObserver' in window && playerCard) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          setFloatingVisible(!entry.isIntersecting && entry.boundingClientRect.bottom < 80);
+        },
+        { threshold: 0.05 },
+      );
+      io.observe(playerCard);
+    } else if (playerCard) {
+      window.addEventListener(
+        'scroll',
+        () => setFloatingVisible(playerCard.getBoundingClientRect().bottom < 80),
+        { passive: true },
+      );
+    }
 
     muteBtn.addEventListener('click', () => {
       audio.muted = !audio.muted;
@@ -871,12 +1248,16 @@ const stories = storiesData.stories;
 
     audio.addEventListener('play', () => {
       playIcon.textContent = '⏸';
+      fpPlayIcon.textContent = '⏸';
       playBtn.setAttribute('aria-label', 'Pause');
+      fpPlayBtn.setAttribute('aria-label', 'Pause');
       trackChapterPlay(activeStory, activeStory.chapters[activeChIdx]);
     });
     audio.addEventListener('pause', () => {
       playIcon.textContent = '▶';
+      fpPlayIcon.textContent = '▶';
       playBtn.setAttribute('aria-label', 'Play');
+      fpPlayBtn.setAttribute('aria-label', 'Play');
       saveState();
     });
     audio.addEventListener('ended', () => {
@@ -885,7 +1266,7 @@ const stories = storiesData.stories;
       }
     });
     audio.addEventListener('timeupdate', () => {
-      if (!isDraggingGlobal && !isDraggingLocal) syncUI();
+      if (!isDraggingGlobal && !isDraggingLocal && !isDraggingFloat) syncUI();
       const now = Date.now();
       if (now - lastSaveMs > 4000) {
         lastSaveMs = now;
@@ -911,15 +1292,9 @@ const stories = storiesData.stories;
         e.preventDefault();
         seekGlobal(currentGlobalTime() + 15);
       } else if (e.key === '[') {
-        speedIdx = Math.max(0, speedIdx - 1);
-        audio.playbackRate = SPEEDS[speedIdx];
-        speedBtn.textContent = `${SPEEDS[speedIdx].toFixed(2).replace(/\.00$/, '.0')}×`;
-        saveState();
+        stepSpeed(-SPEED_STEP);
       } else if (e.key === ']') {
-        speedIdx = Math.min(SPEEDS.length - 1, speedIdx + 1);
-        audio.playbackRate = SPEEDS[speedIdx];
-        speedBtn.textContent = `${SPEEDS[speedIdx].toFixed(2).replace(/\.00$/, '.0')}×`;
-        saveState();
+        stepSpeed(SPEED_STEP);
       }
     });
 
@@ -965,7 +1340,153 @@ const stories = storiesData.stories;
     font-size: 0.84rem;
     font-weight: 600;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    z-index: 110;
+    transition: bottom 0.2s ease;
+  }
+  .toast.above-float { bottom: 96px; }
+
+  /* Floating bottom mini-player shown when scrolling past main controls */
+  .floating-player {
+    position: fixed;
+    left: 50%;
+    bottom: 14px;
+    transform: translate(-50%, 140%);
+    opacity: 0;
+    pointer-events: none;
+    width: min(980px, calc(100vw - 24px));
+    background: rgba(16, 20, 31, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(240, 179, 94, 0.35);
+    border-radius: 14px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+    overflow: visible;
     z-index: 100;
+    transition: transform 0.22s ease, opacity 0.22s ease;
+  }
+  .floating-player.visible {
+    transform: translate(-50%, 0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .fp-progress {
+    position: relative;
+    height: 24px;
+    padding: 8px 16px 6px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .fp-progress-track {
+    position: relative;
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+    transition: height 0.12s ease, background 0.12s ease;
+  }
+  .fp-progress:hover .fp-progress-track,
+  .fp-progress.dragging .fp-progress-track {
+    height: 10px;
+    background: rgba(255, 255, 255, 0.32);
+  }
+  .fp-progress-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #f59e0b, #fbbf24, #fde68a);
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.78);
+    pointer-events: none;
+  }
+  .fp-progress-thumb {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 3px solid #f59e0b;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28), 0 0 14px rgba(251, 191, 36, 0.9);
+    pointer-events: none;
+    z-index: 2;
+    transition: transform 0.12s ease;
+  }
+  .fp-progress:hover .fp-progress-thumb,
+  .fp-progress.dragging .fp-progress-thumb {
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+  .fp-hover-tip {
+    position: absolute;
+    bottom: 22px;
+    transform: translateX(-50%);
+    background: #0f1320;
+    border: 1px solid var(--border-strong);
+    color: var(--accent);
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 5px;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  }
+  .fp-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px;
+    flex-wrap: nowrap;
+  }
+  .fp-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+  .fp-title {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fp-clock {
+    font-size: 0.7rem;
+    color: var(--accent);
+    margin-top: 1px;
+  }
+  .fp-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .fp-play {
+    width: 38px;
+    height: 38px;
+    font-size: 1rem;
+  }
+  .fp-pill {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+  .fp-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
   }
 
   .topbar {
@@ -1197,7 +1718,38 @@ const stories = storiesData.stories;
     border-color: rgba(167, 139, 250, 0.45);
     color: #ddd6fe;
   }
-  .speed-btn { color: var(--accent); min-width: 56px; }
+  .speed-group {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .speed-group .speed-btn {
+    background: transparent;
+    border: none;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    color: var(--accent);
+    min-width: 52px;
+    padding: 7px 9px;
+    text-align: center;
+  }
+  .speed-step-btn {
+    width: 28px;
+    height: 31px;
+    display: grid;
+    place-items: center;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .speed-step-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+  .speed-step-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .speed-group.compact .speed-btn { min-width: 44px; padding: 5px 6px; font-size: 0.72rem; }
+  .speed-group.compact .speed-step-btn { width: 24px; height: 27px; font-size: 0.85rem; }
   .icon-btn:hover, .pill-btn:hover, .speed-btn:hover, .mini-btn:hover { background: rgba(255, 255, 255, 0.12); }
   .vol-range { width: 82px; accent-color: var(--accent); cursor: pointer; }
 
@@ -1315,6 +1867,13 @@ const stories = storiesData.stories;
     font-size: 0.85rem;
   }
 
+  .chapter-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .sort-btn { white-space: nowrap; }
   #chapter-search {
     background: var(--bg-card);
     border: 1px solid var(--border);
@@ -1382,6 +1941,7 @@ const stories = storiesData.stories;
     font-size: 0.72rem; gap: 2px; white-space: nowrap;
   }
   .chapter-list :global(.ch-start) { color: var(--text-dim); }
+  .chapter-list :global(.ch-start.local-draft) { color: #fbbf24; font-weight: 600; }
   .chapter-list :global(.ch-dur) { color: var(--text); font-weight: 600; }
 
   .footer {
@@ -1410,6 +1970,12 @@ const stories = storiesData.stories;
     .player-card { padding: 16px; }
     .now-right, .now-stats { align-items: flex-start; text-align: left; }
     .timeline-meta span:nth-child(2) { display: none; }
-    #chapter-search { width: 100%; }
+    .chapter-header-actions { width: 100%; }
+    #chapter-search { flex: 1; width: auto; min-width: 140px; }
+    .floating-player { bottom: 10px; width: calc(100vw - 14px); }
+    .fp-inner { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
+    .fp-info { flex: 1 1 100%; flex-direction: row; justify-content: space-between; align-items: center; gap: 8px; }
+    .fp-controls { gap: 4px; }
+    .fp-pill { display: none; }
   }
 </style>
