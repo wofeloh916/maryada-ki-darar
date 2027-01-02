@@ -3,7 +3,7 @@
     {
       "audioFile": "audio/main_story.ogg",
       "audioUrl": "https://files.catbox.moe/gcl1s3.ogg",
-      "chapterCount": 36,
+      "chapterCount": 37,
       "chapters": [
         {
           "adhyay": 101,
@@ -442,18 +442,31 @@
           "titleHi": "आधी रात का सच",
           "transcriptFile": "transcripts/main_136.json",
           "transcriptLines": 145
+        },
+        {
+          "adhyay": 137,
+          "audioUrl": "https://files.catbox.moe/rvgaxj.ogg",
+          "chapterId": "p10o110",
+          "duration": 1998.84,
+          "end": 46933.99,
+          "index": 37,
+          "start": 44935.15,
+          "title": "Barah bajakar do minute",
+          "titleHi": "बारह बजकर दो मिनट",
+          "transcriptFile": "transcripts/main_137.json",
+          "transcriptLines": 133
         }
       ],
       "codec": "Opus 20k VBR Mono (Ogg)",
       "firstAdhyay": 101,
       "id": "main",
-      "lastAdhyay": 136,
+      "lastAdhyay": 137,
       "localAudioFile": "audio/main_story.ogg",
       "sizeBytes": 81884849,
       "sizeMB": 78.09,
       "subtitle": "मर्यादा की दरारें — मुख्य कथा",
       "title": "Maryada Ki Dararein",
-      "totalDuration": 44933.95
+      "totalDuration": 46933.99
     },
     {
       "audioFile": "audio/side_story_1.ogg",
